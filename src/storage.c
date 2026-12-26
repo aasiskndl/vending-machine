@@ -53,7 +53,7 @@ bool storage_log_transaction(const char *path, const char *message) {
     return written >= 0 && err == 0 && closed == 0;
 }
 
-bool storage_log_error(const char *path, MachineError error, const char *detail) {
+bool storage_log_error(const char *path, ErrorCode error, const char *detail) {
     if (path == NULL || detail == NULL) {
         return false;
     }

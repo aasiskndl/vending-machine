@@ -6,17 +6,18 @@
 #include "types.h"
 
 int main(void) {
-    Machine machine;
+    VendingMachine machine;
     machine_init(&machine);
 
     puts("=== Vending Machine Controller (C11) ===");
     printf("State: %s\n", machine_state_name(machine.state));
+    printf("Max balance: %d JPY\n", MAX_BALANCE);
     printf("Inventory file (%s): %s\n",
            DATA_INVENTORY_PATH,
            storage_file_accessible(DATA_INVENTORY_PATH) ? "accessible" : "missing");
 
     fputs("Accepted Yen denominations:", stdout);
-    for (int i = 0; i < NUM_DENOMINATIONS; ++i) {
+    for (int i = 0; i < COIN_TYPES; ++i) {
         printf(" %d", VALID_DENOMINATIONS[i]);
     }
     puts("\n");
@@ -24,7 +25,7 @@ int main(void) {
     for (;;) {
         printf("[%s] Balance: %d JPY\n",
                machine_state_name(machine.state),
-               machine.inserted_balance);
+               machine.current_balance);
         puts("1. Insert Coin");
         puts("2. Refund Balance");
         puts("0. Exit");
@@ -68,7 +69,7 @@ int main(void) {
 
             if (machine_insert_coin(&machine, amount)) {
                 printf("Accepted %d JPY. Balance: %d JPY\n",
-                       amount, machine.inserted_balance);
+                       amount, machine.current_balance);
             } else {
                 printf("Rejected (%s).\n", machine_error_name(machine.last_error));
                 (void)storage_log_error(LOG_ERROR_PATH,
@@ -86,7 +87,7 @@ int main(void) {
         }
     }
 
-    if (machine.inserted_balance > 0) {
+    if (machine.current_balance > 0) {
         int refunded = machine_refund(&machine);
         printf("Returning remaining balance: %d JPY\n", refunded);
         if (refunded > 0) {

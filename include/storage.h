@@ -12,6 +12,6 @@
 bool storage_format_timestamp(char *buf, size_t size);
 bool storage_file_accessible(const char *path);
 bool storage_log_transaction(const char *path, const char *message);
-bool storage_log_error(const char *path, MachineError error, const char *detail);
+bool storage_log_error(const char *path, ErrorCode error, const char *detail);
 
 #endif /* STORAGE_H */
