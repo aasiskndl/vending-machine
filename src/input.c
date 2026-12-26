@@ -1,5 +1,5 @@
 #include "input.h"
-#include "config.h"
+#include "types.h"
 
 #include <errno.h>
 #include <limits.h>
