@@ -53,9 +53,9 @@ void machine_load_defaults(VendingMachine *machine) {
     }
 
     static const Item default_items[6] = {
-        { 1, "Green Tea",     130, 5 },
-        { 2, "Black Coffee",  150, 5 },
-        { 3, "Mineral Water", 110, 8 },
+        { 1, "Green Tea",     150, 5 },
+        { 2, "Black Coffee",  130, 5 },
+        { 3, "Mineral Water", 120, 8 },
         { 4, "Orange Juice",  160, 4 },
         { 5, "Cola",          140, 6 },
         { 6, "Energy Drink",  210, 3 }
@@ -87,13 +87,13 @@ bool machine_is_valid_denomination(int amount) {
 
 const char *machine_state_name(MachineState state) {
     switch (state) {
-        case STATE_IDLE:             return "IDLE";
-        case STATE_ACCEPTING_MONEY:  return "ACCEPTING_MONEY";
-        case STATE_DISPENSING:       return "DISPENSING";
-        case STATE_RETURNING_CHANGE: return "RETURNING_CHANGE";
-        case STATE_ERROR_LOCK:       return "ERROR_LOCK";
-        case STATE_ADMIN_MODE:       return "ADMIN_MODE";
-        default:                     return "UNKNOWN";
+        case STATE_IDLE:             return "STATE_IDLE";
+        case STATE_ACCEPTING_MONEY:  return "STATE_ACCEPTING_MONEY";
+        case STATE_DISPENSING:       return "STATE_DISPENSING";
+        case STATE_RETURNING_CHANGE: return "STATE_RETURNING_CHANGE";
+        case STATE_ERROR_LOCK:       return "STATE_ERROR_LOCK";
+        case STATE_ADMIN_MODE:       return "STATE_ADMIN_MODE";
+        default:                     return "STATE_UNKNOWN";
     }
 }
 
@@ -151,7 +151,8 @@ bool machine_insert_money(VendingMachine *machine, int amount) {
         }
         (void)storage_log_error(LOG_ERROR_PATH,
                                 machine->last_error,
-                                "Coin insert blocked during ERROR_LOCK");
+                                machine->state,
+                                "Coin insert blocked during STATE_ERROR_LOCK");
         return false;
     }
 
@@ -165,6 +166,7 @@ bool machine_insert_money(VendingMachine *machine, int amount) {
         machine->last_error = ERR_UNSUPPORTED_DENOM;
         (void)storage_log_error(LOG_ERROR_PATH,
                                 ERR_UNSUPPORTED_DENOM,
+                                machine->state,
                                 "Unsupported denomination inserted");
         return false;
     }
@@ -173,6 +175,7 @@ bool machine_insert_money(VendingMachine *machine, int amount) {
         machine->last_error = ERR_BALANCE_LIMIT;
         (void)storage_log_error(LOG_ERROR_PATH,
                                 ERR_BALANCE_LIMIT,
+                                machine->state,
                                 "Deposit would exceed MAX_BALANCE");
         return false;
     }
@@ -207,7 +210,7 @@ int machine_cancel_refund(VendingMachine *machine, CoinBox *out_returned_coins) 
 
     if (refunded > 0) {
         char msg[96];
-        int n = snprintf(msg, sizeof(msg), "REFUND amount=%d JPY", refunded);
+        int n = snprintf(msg, sizeof(msg), "REFUND | Amount: %d", refunded);
         if (n >= 0 && (size_t)n < sizeof(msg)) {
             (void)storage_log_transaction(LOG_TRANSACTIONS_PATH, msg);
         }
@@ -261,7 +264,8 @@ bool machine_select_and_dispense(VendingMachine *machine,
     if (machine->state == STATE_ERROR_LOCK) {
         (void)storage_log_error(LOG_ERROR_PATH,
                                 machine->last_error,
-                                "Purchase blocked during ERROR_LOCK");
+                                machine->state,
+                                "Purchase blocked during STATE_ERROR_LOCK");
         return false;
     }
 
@@ -275,6 +279,7 @@ bool machine_select_and_dispense(VendingMachine *machine,
         machine->last_error = ERR_OUT_OF_STOCK;
         (void)storage_log_error(LOG_ERROR_PATH,
                                 ERR_OUT_OF_STOCK,
+                                machine->state,
                                 "Selected item is out of stock");
         return false;
     }
@@ -294,6 +299,7 @@ bool machine_select_and_dispense(VendingMachine *machine,
         machine->state = STATE_ACCEPTING_MONEY;
         (void)storage_log_error(LOG_ERROR_PATH,
                                 ERR_INSUFFICIENT_CHANGE,
+                                machine->state,
                                 "Exact change unavailable; dispense aborted");
         return false;
     }
@@ -315,10 +321,11 @@ bool machine_select_and_dispense(VendingMachine *machine,
 
         (void)storage_log_error(LOG_ERROR_PATH,
                                 ERR_DISPENSE_JAM,
-                                "Dispense jam simulated; refunded balance and locked machine");
+                                machine->state,
+                                "Dispense sensor timeout");
         if (refunded > 0) {
             char msg[96];
-            int n = snprintf(msg, sizeof(msg), "REFUND_JAM amount=%d JPY", refunded);
+            int n = snprintf(msg, sizeof(msg), "REFUND_JAM | Amount: %d", refunded);
             if (n >= 0 && (size_t)n < sizeof(msg)) {
                 (void)storage_log_transaction(LOG_TRANSACTIONS_PATH, msg);
             }
@@ -361,13 +368,14 @@ bool machine_select_and_dispense(VendingMachine *machine,
         machine->last_error = ERR_STORAGE_IO;
         (void)storage_log_error(LOG_ERROR_PATH,
                                 ERR_STORAGE_IO,
+                                machine->state,
                                 "Failed to save inventory after dispense");
     }
 
     char msg[160];
     int n = snprintf(msg, sizeof(msg),
-                     "SALE id=%d name=%s price=%d paid=%d change=%d",
-                     item->id, item->name, item->price, paid, change_due);
+                     "SALE | Item: %s | Price: %d | Paid: %d | Change: %d",
+                     item->name, item->price, paid, change_due);
     if (n >= 0 && (size_t)n < sizeof(msg)) {
         (void)storage_log_transaction(LOG_TRANSACTIONS_PATH, msg);
     }
@@ -381,9 +389,12 @@ bool machine_admin_enter(VendingMachine *machine, int pin, MachineState *out_pre
     }
 
     if (pin != ADMIN_PIN) {
-        machine->last_error = ERR_INVALID_INPUT;
+        if (machine->state != STATE_ERROR_LOCK) {
+            machine->last_error = ERR_INVALID_INPUT;
+        }
         (void)storage_log_error(LOG_ERROR_PATH,
                                 ERR_INVALID_INPUT,
+                                machine->state,
                                 "Failed Admin PIN attempt");
         return false;
     }
@@ -419,14 +430,15 @@ bool machine_admin_restock_item(VendingMachine *machine, int item_id, int add_qt
         machine->last_error = ERR_STORAGE_IO;
         (void)storage_log_error(LOG_ERROR_PATH,
                                 ERR_STORAGE_IO,
+                                machine->state,
                                 "Failed to save inventory after restock");
         return false;
     }
 
-    char msg[128];
+    char msg[160];
     int n = snprintf(msg, sizeof(msg),
-                     "ADMIN_RESTOCK id=%d added=%d stock=%d",
-                     item->id, add_qty, item->stock);
+                     "ADMIN_RESTOCK | Item: %s | Added: %d | Stock: %d",
+                     item->name, add_qty, item->stock);
     if (n >= 0 && (size_t)n < sizeof(msg)) {
         (void)storage_log_transaction(LOG_TRANSACTIONS_PATH, msg);
     }
@@ -450,14 +462,51 @@ bool machine_admin_refill_coin(VendingMachine *machine, int denom, int add_count
         machine->last_error = ERR_STORAGE_IO;
         (void)storage_log_error(LOG_ERROR_PATH,
                                 ERR_STORAGE_IO,
+                                machine->state,
                                 "Failed to save inventory after coin refill");
         return false;
     }
 
     char msg[128];
     int n = snprintf(msg, sizeof(msg),
-                     "ADMIN_REFILL_COIN denom=%d added=%d count=%d",
+                     "ADMIN_REFILL_COIN | Denom: %d | Added: %d | Count: %d",
                      denom, add_count, machine->permanent_coins.counts[idx]);
+    if (n >= 0 && (size_t)n < sizeof(msg)) {
+        (void)storage_log_transaction(LOG_TRANSACTIONS_PATH, msg);
+    }
+
+    return true;
+}
+
+bool machine_admin_set_coin_count(VendingMachine *machine, int denom, int new_count) {
+    if (machine == NULL || machine->state != STATE_ADMIN_MODE) {
+        return false;
+    }
+
+    int idx = machine_denomination_index(denom);
+    if (idx < 0) {
+        machine->last_error = ERR_UNSUPPORTED_DENOM;
+        return false;
+    }
+    if (new_count < 0) {
+        machine->last_error = ERR_INVALID_INPUT;
+        return false;
+    }
+
+    machine->permanent_coins.counts[idx] = new_count;
+    if (!storage_save_inventory(DATA_INVENTORY_PATH, machine)) {
+        machine->last_error = ERR_STORAGE_IO;
+        (void)storage_log_error(LOG_ERROR_PATH,
+                                ERR_STORAGE_IO,
+                                machine->state,
+                                "Failed to save inventory after setting coin count");
+        return false;
+    }
+
+    char msg[128];
+    int n = snprintf(msg, sizeof(msg),
+                     "ADMIN_SET_COIN | Denom: %d | Count: %d",
+                     denom, new_count);
     if (n >= 0 && (size_t)n < sizeof(msg)) {
         (void)storage_log_transaction(LOG_TRANSACTIONS_PATH, msg);
     }
@@ -483,5 +532,5 @@ void machine_admin_clear_error(VendingMachine *machine, MachineState *restore_st
     if (restore_state != NULL) {
         *restore_state = (machine->current_balance > 0) ? STATE_ACCEPTING_MONEY : STATE_IDLE;
     }
-    (void)storage_log_error(LOG_ERROR_PATH, ERR_NONE, "Admin cleared error lock");
+    (void)storage_log_error(LOG_ERROR_PATH, ERR_NONE, machine->state, "Admin cleared error lock");
 }

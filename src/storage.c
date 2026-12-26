@@ -261,7 +261,7 @@ bool storage_log_transaction(const char *path, const char *message) {
     return written >= 0 && err == 0 && closed == 0;
 }
 
-bool storage_log_error(const char *path, ErrorCode error, const char *detail) {
+bool storage_log_error(const char *path, ErrorCode error, MachineState state, const char *detail) {
     if (path == NULL || detail == NULL) {
         return false;
     }
@@ -274,7 +274,8 @@ bool storage_log_error(const char *path, ErrorCode error, const char *detail) {
         return false;
     }
 
-    int written = fprintf(fp, "[%s] [%s] %s\n", stamp, machine_error_name(error), detail);
+    int written = fprintf(fp, "[%s] ERROR | Code: %s | State: %s | Detail: %s\n",
+                          stamp, machine_error_name(error), machine_state_name(state), detail);
     int err = ferror(fp);
     int closed = fclose(fp);
     return written >= 0 && err == 0 && closed == 0;

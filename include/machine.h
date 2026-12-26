@@ -30,6 +30,7 @@ bool machine_admin_enter(VendingMachine *machine, int pin, MachineState *out_pre
 void machine_admin_exit(VendingMachine *machine, MachineState restore_state);
 bool machine_admin_restock_item(VendingMachine *machine, int item_id, int add_qty);
 bool machine_admin_refill_coin(VendingMachine *machine, int denom, int add_count);
+bool machine_admin_set_coin_count(VendingMachine *machine, int denom, int new_count);
 bool machine_admin_toggle_jam(VendingMachine *machine);
 void machine_admin_clear_error(VendingMachine *machine, MachineState *restore_state);
 

@@ -76,10 +76,11 @@ static bool handle_admin_mode(VendingMachine *machine, MachineState *restore_sta
                machine->simulate_jam_next ? "ON" : "OFF");
         puts("1. Inspect Coin Inventory & Stock");
         puts("2. Restock Item");
-        puts("3. Refill Coins");
-        puts("4. Toggle Jam Simulation");
-        puts("5. View Logs (Transactions & Errors)");
-        puts("6. Clear Error Lock");
+        puts("3. Refill Coins (Add)");
+        puts("4. Set / Empty Coin Count");
+        puts("5. Toggle Jam Simulation");
+        puts("6. View Logs (Transactions & Errors)");
+        puts("7. Clear Error Lock");
         puts("0. Exit Admin Mode");
 
         int option = 0;
@@ -148,14 +149,37 @@ static bool handle_admin_mode(VendingMachine *machine, MachineState *restore_sta
                 printf("Refill failed (%s).\n", machine_error_name(machine->last_error));
             }
         } else if (option == 4) {
+            int denom = 0;
+            int new_count = 0;
+            print_full_coinbox("Permanent CoinBox", &machine->permanent_coins);
+            if (!read_int_or_report("Denomination to set (1000/500/100/50/10): ", &denom, &eof)) {
+                if (eof) {
+                    machine_admin_exit(machine, *restore_state);
+                    return true;
+                }
+                continue;
+            }
+            if (!read_int_or_report("New coin count (0 to empty): ", &new_count, &eof)) {
+                if (eof) {
+                    machine_admin_exit(machine, *restore_state);
+                    return true;
+                }
+                continue;
+            }
+            if (machine_admin_set_coin_count(machine, denom, new_count)) {
+                printf("Coin count for %d JPY set to %d and saved.\n", denom, new_count);
+            } else {
+                printf("Set coin count failed (%s).\n", machine_error_name(machine->last_error));
+            }
+        } else if (option == 5) {
             bool enabled = machine_admin_toggle_jam(machine);
             printf("Jam simulation next dispense: %s\n", enabled ? "ON" : "OFF");
-        } else if (option == 5) {
+        } else if (option == 6) {
             puts("--- transactions.log ---");
             (void)storage_print_log(LOG_TRANSACTIONS_PATH);
             puts("--- error.log ---");
             (void)storage_print_log(LOG_ERROR_PATH);
-        } else if (option == 6) {
+        } else if (option == 7) {
             machine_admin_clear_error(machine, restore_state);
             puts("Error lock cleared. Machine will return to IDLE on exit.");
         } else {
@@ -168,14 +192,24 @@ int main(void) {
     VendingMachine machine;
     machine_init(&machine);
 
-    if (!storage_load_inventory(DATA_INVENTORY_PATH, &machine)) {
+    if (!storage_file_accessible(DATA_INVENTORY_PATH)) {
+        machine_load_defaults(&machine);
+        if (!storage_save_inventory(DATA_INVENTORY_PATH, &machine)) {
+            (void)storage_log_error(LOG_ERROR_PATH,
+                                    ERR_STORAGE_IO,
+                                    machine.state,
+                                    "Failed to create default inventory");
+        }
+    } else if (!storage_load_inventory(DATA_INVENTORY_PATH, &machine)) {
         (void)storage_log_error(LOG_ERROR_PATH,
                                 ERR_STORAGE_IO,
+                                machine.state,
                                 "Inventory load failed; loading defaults");
         machine_load_defaults(&machine);
         if (!storage_save_inventory(DATA_INVENTORY_PATH, &machine)) {
             (void)storage_log_error(LOG_ERROR_PATH,
                                     ERR_STORAGE_IO,
+                                    machine.state,
                                     "Failed to write default inventory");
         }
     }
@@ -232,7 +266,7 @@ int main(void) {
                     break;
                 }
             } else {
-                printf("Access denied (%s).\n", machine_error_name(machine.last_error));
+                printf("Access denied (%s).\n", machine_error_name(ERR_INVALID_INPUT));
             }
             continue;
         }
